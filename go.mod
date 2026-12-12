@@ -4,7 +4,7 @@ go 1.27.1
 
 require (
 	github.com/0xERR0R/blocky v0.38.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
