@@ -25,9 +25,26 @@ jobs:
   bump:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # Fail loudly if the PAT secret is missing; silently falling back to
+      # GITHUB_TOKEN would push tags that don't trigger the Release workflow.
+      - name: Check RELEASE_TOKEN is set
+        env:
+          TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "Secret RELEASE_TOKEN is not set." >&2
+            echo "Create a fine-grained PAT with Contents: read/write on this repo and run: gh secret set RELEASE_TOKEN" >&2
+            exit 1
+          fi
 
-      - uses: actions/setup-go@f111f3307d8850f501ac008e886eec1fd1932a34 # v5.3.0
+      # Use a PAT (secret RELEASE_TOKEN) so the pushed tag triggers the Release
+      # workflow: pushes made with the default GITHUB_TOKEN never trigger
+      # other workflows (GitHub anti-recursion rule).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          token: ${{ secrets.RELEASE_TOKEN }}
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
           cache: true
