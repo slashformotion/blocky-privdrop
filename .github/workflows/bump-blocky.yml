@@ -13,6 +13,8 @@ on:
 permissions:
   contents: write
   issues: write
+  # Needed to dispatch the Release workflow after pushing a tag (see below).
+  actions: write
 
 concurrency:
   group: bump-blocky
@@ -25,24 +27,7 @@ jobs:
   bump:
     runs-on: ubuntu-latest
     steps:
-      # Fail loudly if the PAT secret is missing; silently falling back to
-      # GITHUB_TOKEN would push tags that don't trigger the Release workflow.
-      - name: Check RELEASE_TOKEN is set
-        env:
-          TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then
-            echo "Secret RELEASE_TOKEN is not set." >&2
-            echo "Create a fine-grained PAT with Contents: read/write on this repo and run: gh secret set RELEASE_TOKEN" >&2
-            exit 1
-          fi
-
-      # Use a PAT (secret RELEASE_TOKEN) so the pushed tag triggers the Release
-      # workflow: pushes made with the default GITHUB_TOKEN never trigger
-      # other workflows (GitHub anti-recursion rule).
       - uses: actions/checkout@v5.1.0
-        with:
-          token: ${{ secrets.RELEASE_TOKEN }}
 
       - uses: actions/setup-go@v6.5.0
         with:
@@ -86,10 +71,11 @@ jobs:
           go vet ./...
           CGO_ENABLED=0 go build ./...
 
-      - name: Commit, tag, and push
+      - name: Commit, tag, push, and dispatch Release
         if: steps.resolve.outputs.changed == 'true'
         env:
           TAG: ${{ steps.resolve.outputs.latest }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
             echo "Tag $TAG already exists on the remote" >&2
@@ -101,6 +87,10 @@ jobs:
           git commit -m "chore: bump blocky to $TAG"
           git tag "$TAG"
           git push origin main "refs/tags/$TAG"
+          # Tag pushes made with GITHUB_TOKEN never trigger other workflows
+          # (GitHub anti-recursion rule). workflow_dispatch is the documented
+          # exception that always creates a run, so dispatch Release directly.
+          gh workflow run release.yml --ref main -f tag="$TAG"
 
       - name: Open issue on failed bump
         if: failure() && steps.resolve.outputs.changed == 'true'
