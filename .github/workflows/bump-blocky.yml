@@ -13,6 +13,8 @@ on:
 permissions:
   contents: write
   issues: write
+  # Needed to dispatch the Release workflow after pushing a tag (see below).
+  actions: write
 
 concurrency:
   group: bump-blocky
@@ -25,9 +27,9 @@ jobs:
   bump:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@v5.1.0
 
-      - uses: actions/setup-go@f111f3307d8850f501ac008e886eec1fd1932a34 # v5.3.0
+      - uses: actions/setup-go@v6.5.0
         with:
           go-version-file: go.mod
           cache: true
@@ -69,10 +71,11 @@ jobs:
           go vet ./...
           CGO_ENABLED=0 go build ./...
 
-      - name: Commit, tag, and push
+      - name: Commit, tag, push, and dispatch Release
         if: steps.resolve.outputs.changed == 'true'
         env:
           TAG: ${{ steps.resolve.outputs.latest }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
             echo "Tag $TAG already exists on the remote" >&2
@@ -84,6 +87,10 @@ jobs:
           git commit -m "chore: bump blocky to $TAG"
           git tag "$TAG"
           git push origin main "refs/tags/$TAG"
+          # Tag pushes made with GITHUB_TOKEN never trigger other workflows
+          # (GitHub anti-recursion rule). workflow_dispatch is the documented
+          # exception that always creates a run, so dispatch Release directly.
+          gh workflow run release.yml --ref main -f tag="$TAG"
 
       - name: Open issue on failed bump
         if: failure() && steps.resolve.outputs.changed == 'true'
